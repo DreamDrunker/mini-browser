@@ -29,9 +29,16 @@ class URL:
         if self.scheme == "https":
             ctx = ssl.create_default_context()
             s = ctx.wrap_socket(s, server_hostname = self.host)
-        request = f"GET {self.path} HTTP/1.0\r\n"
-        request += f"Host: {self.host}\r\n"
-        request += "\r\n"
+        # request = f"GET {self.path} HTTP/1.0\r\n"
+        # request += f"Host: {self.host}\r\n"
+        # request += "\r\n"
+        headers = {
+            "Host": self.host,
+            "Connection": "close",
+            "User-Agent": "MiniBrowser",
+        }
+        request = f"Get {self.path} HTTP/1.1\r\n"
+        request += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
         s.send(request.encode("utf8"))
         response = s.makefile("r", encoding = "utf8", newline = "\r\n")
         statusline = response.readline()
