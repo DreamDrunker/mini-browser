@@ -1,3 +1,4 @@
+import gzip
 import io
 import threading
 import unittest
@@ -213,6 +214,57 @@ class TestURL(unittest.TestCase):
             CACHE.clear()
 
         self.assertEqual(counts, {"max_age": 2, "no_store": 2, "other": 2, "default": 1, "zero": 2})
+
+    def test_http_compression_and_chunked(self) -> None:
+        accept_encodings: list[str | None] = []
+
+        def to_chunked(data: bytes) -> bytes:
+            mid = len(data) // 2
+            parts = [data[:mid], data[mid:]] if mid > 0 else [data]
+            return b"".join(
+                f"{len(part):x}\r\n".encode("utf8") + part + b"\r\n"
+                for part in parts
+                if part
+            ) + b"0\r\n\r\n"
+
+        class CompressionHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                accept_encodings.append(self.headers.get("Accept-Encoding"))
+                if self.path == "/gzip":
+                    raw = gzip.compress(b"hello gzip!")
+                    self.send_response(200)
+                    self.send_header("Content-Encoding", "gzip")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                elif self.path == "/chunked":
+                    raw = to_chunked(b"hello chunked world!")
+                    self.send_response(200)
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    self.wfile.write(raw)
+                elif self.path == "/gzip_chunked":
+                    raw = to_chunked(gzip.compress(b"hello gzip + chunked!"))
+                    self.send_response(200)
+                    self.send_header("Content-Encoding", "gzip")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        try:
+            with self._http_server(CompressionHandler) as port:
+                self.assertEqual(URL(f"http://127.0.0.1:{port}/gzip").request(), "hello gzip!")
+                self.assertEqual(URL(f"http://127.0.0.1:{port}/chunked").request(), "hello chunked world!")
+                self.assertEqual(URL(f"http://127.0.0.1:{port}/gzip_chunked").request(), "hello gzip + chunked!")
+        finally:
+            CACHE.clear()
+
+        self.assertEqual(accept_encodings, ["gzip", "gzip", "gzip"])
 
 
 if __name__ == "__main__":

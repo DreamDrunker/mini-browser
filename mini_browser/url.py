@@ -1,3 +1,4 @@
+import gzip
 import os
 import socket
 import ssl
@@ -70,6 +71,7 @@ class URL:
             "Host": self.host,
             "Connection": "keep-alive",
             "User-Agent": "MiniBrowser",
+            "Accept-Encoding": "gzip"
         }
         request = f"GET {self.path} HTTP/1.1\r\n"
         request += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
@@ -85,9 +87,23 @@ class URL:
             if line == "\r\n": break
             header, value = line.split(":", 1)
             response_headers[header.casefold()] = value.strip()
-        assert "transfer-encoding" not in response_headers
-        assert "content-encoding" not in response_headers
-        content = response.read(int(response_headers.get("content-length", 0))).decode("utf8")
+        if response_headers.get("transfer-encoding") == "chunked":
+            chunks: list[bytes] = []
+            while True:
+                size_line = response.readline().decode("utf8").strip()
+                chunk_size = int(size_line.split(";", 1)[0], 16)
+                if chunk_size == 0:
+                    while response.readline() != b"\r\n":
+                        pass
+                    break
+                chunks.append(response.read(chunk_size))
+                response.readline()
+            content = b"".join(chunks)
+        else:
+            content = response.read(int(response_headers.get("content-length", 0)))
+        if response_headers.get("content-encoding") == "gzip":
+            content = gzip.decompress(content)
+        content = content.decode("utf8")
         cache_flag = response_headers.get("cache-control")
         if int(status) == 200:
             if cache_flag == "no-store":
