@@ -5,6 +5,10 @@ import ssl
 
 class URL:
     def __init__(self, url: str) -> None:
+        if url.startswith("data:"):
+            self.scheme, url = url.split(":", 1)
+            self.mediaType, self.data = url.split(",", 1)
+            return
         self.scheme, url = url.split("://", 1)
         assert self.scheme in ["http", "https", "file"]
 
@@ -29,6 +33,8 @@ class URL:
     def request(self) -> str:
         if self.scheme == "file":
             return open(os.path.expanduser(self.path), encoding = "utf-8").read()
+        if self.scheme == "data":
+            return self.data
 
         s = socket.socket(
             family = socket.AF_INET,
