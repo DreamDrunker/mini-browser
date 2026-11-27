@@ -1,3 +1,4 @@
+import os
 import socket
 import ssl
 
@@ -5,7 +6,16 @@ import ssl
 class URL:
     def __init__(self, url: str) -> None:
         self.scheme, url = url.split("://", 1)
-        assert self.scheme in ["http", "https"]
+        assert self.scheme in ["http", "https", "file"]
+
+
+        if self.scheme == "file":
+            self.path = url
+            return
+        elif self.scheme == "http":
+            self.port = 80
+        elif self.scheme == "https":
+            self.port = 443
 
         if "/" not in url:
             url = url + "/"
@@ -14,12 +24,12 @@ class URL:
             self.host, port = self.host.split(":", 1)
             self.port = int(port)
         self.path = "/" + url
-        if self.scheme == "http":
-            self.port = 80
-        elif self.scheme == "https":
-            self.port = 443
+
 
     def request(self) -> str:
+        if self.scheme == "file":
+            return open(os.path.expanduser(self.path), encoding = "utf-8").read()
+
         s = socket.socket(
             family = socket.AF_INET,
             type = socket.SOCK_STREAM,
@@ -29,15 +39,12 @@ class URL:
         if self.scheme == "https":
             ctx = ssl.create_default_context()
             s = ctx.wrap_socket(s, server_hostname = self.host)
-        # request = f"GET {self.path} HTTP/1.0\r\n"
-        # request += f"Host: {self.host}\r\n"
-        # request += "\r\n"
         headers = {
             "Host": self.host,
             "Connection": "close",
             "User-Agent": "MiniBrowser",
         }
-        request = f"Get {self.path} HTTP/1.1\r\n"
+        request = f"GET {self.path} HTTP/1.1\r\n"
         request += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
         s.send(request.encode("utf8"))
         response = s.makefile("r", encoding = "utf8", newline = "\r\n")
