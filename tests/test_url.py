@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from mini_browser import URL
 from mini_browser.browser import load, show
-from mini_browser.url import SOCKET
+from mini_browser.url import CACHE, SOCKET
 
 
 class TestURL(unittest.TestCase):
@@ -160,6 +160,59 @@ class TestURL(unittest.TestCase):
         with self._http_server(LoopHandler) as port:
             with self.assertRaises(RuntimeError):
                 URL(f"http://127.0.0.1:{port}/loop").request()
+
+    def test_http_caching_and_cache_control(self) -> None:
+        counts = {"max_age": 0, "no_store": 0, "other": 0, "default": 0, "zero": 0}
+
+        class CacheHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                key = self.path.lstrip("/")
+                counts[key] += 1
+                body = f"{key}:{counts[key]}".encode("utf8")
+                self.send_response(200)
+                if key == "max_age":
+                    self.send_header("Cache-Control", "max-age=60")
+                elif key == "no_store":
+                    self.send_header("Cache-Control", "no-store")
+                elif key == "other":
+                    self.send_header("Cache-Control", "private")
+                elif key == "zero":
+                    self.send_header("Cache-Control", "max-age=0")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        now = [1000.0]
+
+        try:
+            with patch("mini_browser.url.time.time", side_effect=lambda: now[0]):
+                with self._http_server(CacheHandler) as port:
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/max_age").request(), "max_age:1")
+                    now[0] = 1059.0
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/max_age").request(), "max_age:1")
+                    now[0] = 1060.0
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/max_age").request(), "max_age:2")
+
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/no_store").request(), "no_store:1")
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/no_store").request(), "no_store:2")
+
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/other").request(), "other:1")
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/other").request(), "other:2")
+
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/default").request(), "default:1")
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/default").request(), "default:1")
+
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/zero").request(), "zero:1")
+                    self.assertEqual(URL(f"http://127.0.0.1:{port}/zero").request(), "zero:2")
+        finally:
+            CACHE.clear()
+
+        self.assertEqual(counts, {"max_age": 2, "no_store": 2, "other": 2, "default": 1, "zero": 2})
 
 
 if __name__ == "__main__":

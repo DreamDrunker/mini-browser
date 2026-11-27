@@ -1,8 +1,10 @@
 import os
 import socket
 import ssl
+import time
 
 SOCKET: dict[tuple[str, str, int], socket.socket] = {}
+CACHE: dict[tuple[str, str, int, str], tuple[str, float | None]] = {}
 
 class URL:
     def __init__(self, url: str) -> None:
@@ -44,6 +46,12 @@ class URL:
         if self.scheme == "data":
             return self.data
 
+        url = (self.scheme, self.host, self.port, self.path)
+        if url in CACHE:
+            cache_content, expired_at = CACHE[url]
+            if expired_at is None or time.time() < expired_at:
+                return cache_content
+            del CACHE[url]
         socketKey = (self.scheme, self.host, self.port)
         if socketKey in SOCKET:
             s = SOCKET[socketKey]
@@ -80,6 +88,15 @@ class URL:
         assert "transfer-encoding" not in response_headers
         assert "content-encoding" not in response_headers
         content = response.read(int(response_headers.get("content-length", 0))).decode("utf8")
+        cache_flag = response_headers.get("cache-control")
+        if int(status) == 200:
+            if cache_flag == "no-store":
+                pass
+            elif cache_flag is None:
+                CACHE[url] = (content, None)
+            elif cache_flag.startswith("max-age="):
+                cache_flag, max_age =  cache_flag.split("=", 1)
+                CACHE[url] = (content, time.time() + int(max_age))
         if 300 <= int(status) < 400:
             location_value: str = response_headers["location"]
             location: URL = URL(f"{self.scheme}://{self.host}:{self.port}{location_value}") if location_value.startswith("/") else URL(location_value)
