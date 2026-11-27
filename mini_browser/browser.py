@@ -1,7 +1,10 @@
 from .url import URL
 
 
-def show(body: str) -> None:
+def show(body: str, viewSource: bool) -> None:
+    if viewSource:
+        print(body, end = "")
+        return
     in_tag = False
     i = 0
     while i < len(body):
@@ -27,4 +30,4 @@ def show(body: str) -> None:
 
 def load(url: URL) -> None:
     body = url.request()
-    show(body)
+    show(body, url.viewSource)

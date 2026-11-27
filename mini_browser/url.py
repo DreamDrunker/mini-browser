@@ -5,6 +5,10 @@ import ssl
 
 class URL:
     def __init__(self, url: str) -> None:
+        self.viewSource = False
+        if url.startswith("view-source:"):
+            _, url = url.split(":", 1)
+            self.viewSource = True
         if url.startswith("data:"):
             self.scheme, url = url.split(":", 1)
             self.mediaType, self.data = url.split(",", 1)
