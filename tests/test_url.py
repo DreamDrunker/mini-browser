@@ -1,9 +1,14 @@
 import io
+import threading
 import unittest
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Iterator
 from unittest.mock import patch
 
 from mini_browser import URL
 from mini_browser.browser import load, show
+from mini_browser.url import SOCKET
 
 
 class TestURL(unittest.TestCase):
@@ -58,6 +63,103 @@ class TestURL(unittest.TestCase):
         with patch("sys.stdout", new_callable=io.StringIO) as stdout:
             load(URL("view-source:data:text/html,<div>&lt;hi&gt;</div>"))
         self.assertEqual(stdout.getvalue(), "<div>&lt;hi&gt;</div>")
+
+    @contextmanager
+    def _http_server(self, handler_cls: type[BaseHTTPRequestHandler]) -> Iterator[int]:
+        server = HTTPServer(("127.0.0.1", 0), handler_cls)
+        port = server.server_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield port
+        finally:
+            for key in list(SOCKET.keys()):
+                if key[1] == "127.0.0.1" and key[2] == port:
+                    SOCKET.pop(key).close()
+            server.shutdown()
+            server.server_close()
+
+    def test_http_keep_alive_reuses_socket(self) -> None:
+        client_addresses: list[tuple[str, int]] = []
+        connection_headers: list[str | None] = []
+
+        class KeepAliveHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                client_addresses.append(self.client_address)
+                connection_headers.append(self.headers.get("Connection"))
+                body = f"body:{self.path}".encode("utf8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        with self._http_server(KeepAliveHandler) as port:
+            first_body = URL(f"http://127.0.0.1:{port}/first").request()
+            first_socket = SOCKET[("http", "127.0.0.1", port)]
+            second_body = URL(f"http://127.0.0.1:{port}/second").request()
+            second_socket = SOCKET[("http", "127.0.0.1", port)]
+
+        self.assertEqual(first_body, "body:/first")
+        self.assertEqual(second_body, "body:/second")
+        self.assertIs(first_socket, second_socket)
+        self.assertEqual(connection_headers, ["keep-alive", "keep-alive"])
+        self.assertEqual(len(client_addresses), 2)
+        self.assertEqual(client_addresses[0], client_addresses[1])
+
+    def test_http_redirects(self) -> None:
+        class RedirectHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                if self.path == "/start":
+                    body = b"Moved"
+                    self.send_response(302)
+                    self.send_header("Location", "/middle")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path == "/middle":
+                    port = self.server.server_port
+                    self.send_response(301)
+                    self.send_header("Location", f"http://127.0.0.1:{port}/final")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                elif self.path == "/final":
+                    body = b"Final page"
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        with self._http_server(RedirectHandler) as port:
+            result = URL(f"http://127.0.0.1:{port}/start").request()
+
+        self.assertEqual(result, "Final page")
+
+    def test_http_redirect_loop_raises(self) -> None:
+        class LoopHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                self.send_response(302)
+                self.send_header("Location", "/loop")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        with self._http_server(LoopHandler) as port:
+            with self.assertRaises(RuntimeError):
+                URL(f"http://127.0.0.1:{port}/loop").request()
 
 
 if __name__ == "__main__":

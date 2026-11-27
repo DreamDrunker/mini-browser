@@ -35,7 +35,10 @@ class URL:
         self.path = "/" + url
 
 
-    def request(self) -> str:
+    def request(self, max_redirects: int = 10) -> str:
+        if max_redirects == 0:
+            raise RuntimeError("Too many redirects")
+
         if self.scheme == "file":
             return open(os.path.expanduser(self.path), encoding = "utf-8").read()
         if self.scheme == "data":
@@ -64,10 +67,11 @@ class URL:
         request += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
         request += "\r\n"
         s.send(request.encode("utf8"))
+        SOCKET[socketKey] = s
         response = s.makefile("rb")
         statusline = response.readline().decode("utf8")
         version, status, explanation = statusline.split(" ", 2)
-        response_headers = {}
+        response_headers: dict[str, str] = {}
         while True:
             line = response.readline().decode("utf8")
             if line == "\r\n": break
@@ -75,6 +79,9 @@ class URL:
             response_headers[header.casefold()] = value.strip()
         assert "transfer-encoding" not in response_headers
         assert "content-encoding" not in response_headers
-        content = response.read(int(response_headers["content-length"])).decode("utf8")
-        SOCKET[socketKey] = s
+        content = response.read(int(response_headers.get("content-length", 0))).decode("utf8")
+        if 300 <= int(status) < 400:
+            location_value: str = response_headers["location"]
+            location: URL = URL(f"{self.scheme}://{self.host}:{self.port}{location_value}") if location_value.startswith("/") else URL(location_value)
+            return location.request(max_redirects - 1)
         return content
