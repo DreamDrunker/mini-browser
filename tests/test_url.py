@@ -9,27 +9,36 @@ from unittest.mock import patch
 
 from mini_browser import URL
 from mini_browser.browser import load, show
-from mini_browser.url import CACHE, SOCKET
+from mini_browser.url.cache import CACHE
+from mini_browser.url.http_client import SOCKET
+from mini_browser.url.models import DataTarget, HttpTarget, ServerKey
 
 
 class TestURL(unittest.TestCase):
     def test_parse_http_url(self) -> None:
         url = URL("http://example.org/index.html")
-        self.assertEqual(url.scheme, "http")
-        self.assertEqual(url.host, "example.org")
-        self.assertEqual(url.path, "/index.html")
+        self.assertEqual(
+            url.target,
+            HttpTarget(
+                server=ServerKey(scheme="http", host="example.org", port=80),
+                path="/index.html",
+            ),
+        )
 
     def test_parse_data_url(self) -> None:
         url = URL("data:text/html,Hello world!")
-        self.assertEqual(url.scheme, "data")
-        self.assertEqual(url.mediaType, "text/html")
-        self.assertEqual(url.data, "Hello world!")
+        self.assertEqual(
+            url.target,
+            DataTarget(media_type="text/html", data="Hello world!"),
+        )
         self.assertEqual(url.request(), "Hello world!")
 
     def test_data_url_with_colon_and_comma(self) -> None:
         url = URL("data:text/html,<p>a:b,c</p>")
-        self.assertEqual(url.scheme, "data")
-        self.assertEqual(url.mediaType, "text/html")
+        self.assertEqual(
+            url.target,
+            DataTarget(media_type="text/html", data="<p>a:b,c</p>"),
+        )
         self.assertEqual(url.request(), "<p>a:b,c</p>")
 
     def test_load_data_url(self) -> None:
@@ -52,13 +61,17 @@ class TestURL(unittest.TestCase):
 
     def test_parse_view_source_url(self) -> None:
         normal_url = URL("http://example.org/index.html")
-        self.assertFalse(normal_url.viewSource)
+        self.assertFalse(normal_url.view_source_flag)
 
         source_url = URL("view-source:http://example.org/index.html")
-        self.assertTrue(source_url.viewSource)
-        self.assertEqual(source_url.scheme, "http")
-        self.assertEqual(source_url.host, "example.org")
-        self.assertEqual(source_url.path, "/index.html")
+        self.assertTrue(source_url.view_source_flag)
+        self.assertEqual(
+            source_url.target,
+            HttpTarget(
+                server=ServerKey(scheme="http", host="example.org", port=80),
+                path="/index.html",
+            ),
+        )
 
     def test_load_view_source_data_url(self) -> None:
         with patch("sys.stdout", new_callable=io.StringIO) as stdout:
@@ -75,7 +88,7 @@ class TestURL(unittest.TestCase):
             yield port
         finally:
             for key in list(SOCKET.keys()):
-                if key[1] == "127.0.0.1" and key[2] == port:
+                if key.host == "127.0.0.1" and key.port == port:
                     SOCKET.pop(key).close()
             server.shutdown()
             server.server_close()
@@ -100,10 +113,11 @@ class TestURL(unittest.TestCase):
                 pass
 
         with self._http_server(KeepAliveHandler) as port:
+            server_key = ServerKey(scheme="http", host="127.0.0.1", port=port)
             first_body = URL(f"http://127.0.0.1:{port}/first").request()
-            first_socket = SOCKET[("http", "127.0.0.1", port)]
+            first_socket = SOCKET[server_key]
             second_body = URL(f"http://127.0.0.1:{port}/second").request()
-            second_socket = SOCKET[("http", "127.0.0.1", port)]
+            second_socket = SOCKET[server_key]
 
         self.assertEqual(first_body, "body:/first")
         self.assertEqual(second_body, "body:/second")
@@ -191,7 +205,7 @@ class TestURL(unittest.TestCase):
         now = [1000.0]
 
         try:
-            with patch("mini_browser.url.time.time", side_effect=lambda: now[0]):
+            with patch("mini_browser.url.cache.time.time", side_effect=lambda: now[0]):
                 with self._http_server(CacheHandler) as port:
                     self.assertEqual(URL(f"http://127.0.0.1:{port}/max_age").request(), "max_age:1")
                     now[0] = 1059.0

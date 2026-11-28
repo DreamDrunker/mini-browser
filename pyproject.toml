@@ -8,3 +8,6 @@ dependencies = []
 
 [project.scripts]
 mini-browser = "mini_browser.__main__:main"
+
+[tool.basedpyright]
+  pythonVersion = "3.13"

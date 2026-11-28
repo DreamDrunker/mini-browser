@@ -30,4 +30,4 @@ def show(body: str, viewSource: bool) -> None:
 
 def load(url: URL) -> None:
     body = url.request()
-    show(body, url.viewSource)
+    show(body, url.view_source_flag)
