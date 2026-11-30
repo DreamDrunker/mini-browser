@@ -77,10 +77,22 @@ class Browser:
 def layout(text: str) -> list[tuple[int, int, str]]:
     display_list: list[tuple[int, int, str]] = []
     cursor_x, cursor_y = HSTEP, VSTEP
-    for c in text:
-        display_list.append((cursor_x, cursor_y, c))
-        cursor_x += HSTEP
-        if cursor_x >= WIDTH - HSTEP:
-            cursor_y += VSTEP
+    i = 0
+    while i < len(text):
+        if text.startswith("\r\n", i):
             cursor_x = HSTEP
+            cursor_y += VSTEP * 2
+            i += 2
+            continue
+        elif text.startswith("\n", i):
+            cursor_x = HSTEP
+            cursor_y += VSTEP * 2
+            i += 1
+            continue
+        elif cursor_x >= WIDTH - HSTEP:
+            cursor_x = HSTEP
+            cursor_y += VSTEP
+        display_list.append((cursor_x, cursor_y, text[i]))
+        cursor_x += HSTEP
+        i += 1
     return display_list
