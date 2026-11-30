@@ -1,3 +1,4 @@
+import sys
 import tkinter
 from typing import final
 
@@ -24,7 +25,16 @@ class Browser:
         self.display_list = []
         self.scroll = 0
 
-        _ = self.window.bind("<Down>", self.scrolldown)
+        _ = self.window.bind("<Down>", lambda _e: self.scroll_by(SCROLL_STEP))
+        _ = self.window.bind("<Up>", lambda _e: self.scroll_by(-SCROLL_STEP))
+        _ = self.window.bind(
+            "<MouseWheel>",
+            lambda e: self.scroll_by(
+                -e.delta * 10 if sys.platform == "darwin" else -e.delta / 12
+            ),
+        )
+        _ = self.window.bind("<Button-4>", lambda _e: self.scroll_by(-10))
+        _ = self.window.bind("<Button-5>", lambda _e: self.scroll_by(10))
         self.canvas.pack()
 
     def load(self, url: URL) -> None:
@@ -69,8 +79,8 @@ class Browser:
                 continue
             _ = self.canvas.create_text(x, y - self.scroll, text=c)
 
-    def scrolldown(self, _e: tkinter.Event):
-        self.scroll += SCROLL_STEP
+    def scroll_by(self, delta: float):
+        self.scroll = max(0, self.scroll + delta)
         self.draw()
 
 
