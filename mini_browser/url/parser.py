@@ -1,4 +1,5 @@
 from mini_browser.url.models import (
+    BlankTarget,
     DataTarget,
     FileTarget,
     HttpTarget,
@@ -30,11 +31,17 @@ def parse_http(raw: str) -> HttpTarget | None:
             authority, _, path = rest.partition("/")
             path = "/" + path
             host, has_port, raw_port = authority.partition(":")
+            if host == "":
+                return None
             port = int(raw_port) if has_port else (80 if scheme == "http" else 443)
         case _:
             return None
     return HttpTarget(server=ServerKey(scheme=scheme, host=host, port=port), path=path)
 
 
-def parse_target(raw: str) -> URLTarget | None:
-    return parse_data(raw) or parse_file(raw) or parse_http(raw)
+def parse_target(raw: str) -> URLTarget:
+    try:
+        target = parse_data(raw) or parse_file(raw) or parse_http(raw)
+    except ValueError:
+        return BlankTarget()
+    return target or BlankTarget()

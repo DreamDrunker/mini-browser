@@ -7,6 +7,7 @@ from mini_browser.url.http_client import (
     fetch_http,
 )
 from mini_browser.url.models import (
+    BlankTarget,
     DataTarget,
     FileTarget,
     HttpTarget,
@@ -24,7 +25,6 @@ class URL:
     def __init__(self, url: str) -> None:
         self.view_source_flag = url.startswith("view-source:")
         target = parse_target(url.removeprefix("view-source:"))
-        assert target is not None
         self.target = target
 
     def redirect(self, response: HttpResponse, max_redirects: int) -> str:
@@ -48,6 +48,8 @@ class URL:
                 return open(os.path.expanduser(path), encoding="utf-8").read()
             case DataTarget(data=data):
                 return data
+            case BlankTarget():
+                return ""
             case HttpTarget():
                 pass
 

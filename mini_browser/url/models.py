@@ -26,4 +26,9 @@ class HttpTarget:
     path: str
 
 
-type URLTarget = DataTarget | FileTarget | HttpTarget
+@dataclass(frozen=True)
+class BlankTarget:
+    pass
+
+
+type URLTarget = DataTarget | FileTarget | HttpTarget | BlankTarget
