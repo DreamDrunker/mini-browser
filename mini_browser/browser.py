@@ -1,5 +1,6 @@
 import sys
 import tkinter
+from pathlib import Path
 from typing import final
 
 from .url import URL
@@ -8,6 +9,7 @@ WIDTH, HEIGHT = 800, 600
 HSTEP, VSTEP = 13, 18
 SCROLL_STEP = 100
 SCROLLBAR_WIDTH = 10
+EMOJI_DIR = Path(__file__).resolve().parent / "openmoji"
 
 type Display_List = list[tuple[int, int, str]]
 
@@ -17,6 +19,7 @@ class Browser:
     __slots__ = (
         "canvas",
         "display_list",
+        "emojis",
         "height",
         "scroll",
         "text",
@@ -30,6 +33,7 @@ class Browser:
     width: int
     height: int
     text: str
+    emojis: dict[str, tkinter.PhotoImage]
 
     def __init__(self):
         self.window = tkinter.Tk()
@@ -37,6 +41,7 @@ class Browser:
         self.width = WIDTH
         self.height = HEIGHT
         self.text = ""
+        self.emojis = {}
 
         self.canvas = tkinter.Canvas(self.window, width=self.width, height=self.height)
         self.display_list = []
@@ -118,12 +123,17 @@ class Browser:
                 continue
             if y + VSTEP < self.scroll:
                 continue
-            _ = self.canvas.create_text(x, y - self.scroll, text=c)
+            img = self.get_image(c)
+            if img is not None:
+                _ = self.canvas.create_image(x, y - self.scroll, image=img)
+            else:
+                _ = self.canvas.create_text(x, y - self.scroll, text=c)
         if not self.display_list:
             return
         content_height = self.display_list[-1][1] + VSTEP
         if content_height <= self.height:
             return
+
         scrollbar_y1 = self.scroll / content_height * self.height
         scrollbar_y2 = (self.scroll + self.height) / content_height * self.height
         _ = self.canvas.create_rectangle(
@@ -153,3 +163,13 @@ class Browser:
         self.display_list = self.layout()
         self.clamp_scroll()
         self.draw()
+
+    def get_image(self, char: str) -> tkinter.PhotoImage | None:
+        if char in self.emojis:
+            return self.emojis[char]
+        path = EMOJI_DIR / f"{ord(char):X}.png"
+        if not path.is_file():
+            return None
+        img = tkinter.PhotoImage(file=str(path))
+        self.emojis[char] = img
+        return img
