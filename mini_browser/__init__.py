@@ -1,4 +1,4 @@
-from .browser import load, show
+from .browser import Browser
 from .url import URL
 
-__all__ = ["URL", "load", "show"]
+__all__ = ["URL", "Browser"]
