@@ -7,21 +7,38 @@ from .url import URL
 WIDTH, HEIGHT = 800, 600
 HSTEP, VSTEP = 13, 18
 SCROLL_STEP = 100
+SCROLLBAR_WIDTH = 10
 
 type Display_List = list[tuple[int, int, str]]
 
 
 @final
 class Browser:
-    __slots__ = ("canvas", "display_list", "scroll", "window")
+    __slots__ = (
+        "canvas",
+        "display_list",
+        "height",
+        "scroll",
+        "text",
+        "width",
+        "window",
+    )
     window: tkinter.Tk
     canvas: tkinter.Canvas
     display_list: Display_List
     scroll: float
+    width: int
+    height: int
+    text: str
 
     def __init__(self):
         self.window = tkinter.Tk()
-        self.canvas = tkinter.Canvas(self.window, width=WIDTH, height=HEIGHT)
+
+        self.width = WIDTH
+        self.height = HEIGHT
+        self.text = ""
+
+        self.canvas = tkinter.Canvas(self.window, width=self.width, height=self.height)
         self.display_list = []
         self.scroll = 0
 
@@ -35,12 +52,13 @@ class Browser:
         )
         _ = self.window.bind("<Button-4>", lambda _e: self.scroll_by(-10))
         _ = self.window.bind("<Button-5>", lambda _e: self.scroll_by(10))
-        self.canvas.pack()
+        _ = self.canvas.bind("<Configure>", self.resize)
+        self.canvas.pack(fill=tkinter.BOTH, expand=True)
 
     def load(self, url: URL) -> None:
         body = url.request()
-        text = self.lex(body, url.view_source_flag)
-        self.display_list = layout(text)
+        self.text = self.lex(body, url.view_source_flag)
+        self.display_list = self.layout()
         self.draw()
 
     def lex(self, body: str, viewSource: bool) -> str:
@@ -70,39 +88,68 @@ class Browser:
                 i += 1
         return text
 
+    def layout(self) -> list[tuple[int, int, str]]:
+        display_list: list[tuple[int, int, str]] = []
+        cursor_x, cursor_y = HSTEP, VSTEP
+        i = 0
+        while i < len(self.text):
+            if self.text.startswith("\r\n", i):
+                cursor_x = HSTEP
+                cursor_y += VSTEP * 2
+                i += 2
+                continue
+            elif self.text.startswith("\n", i):
+                cursor_x = HSTEP
+                cursor_y += VSTEP * 2
+                i += 1
+                continue
+            elif cursor_x >= self.width - HSTEP:
+                cursor_x = HSTEP
+                cursor_y += VSTEP
+            display_list.append((cursor_x, cursor_y, self.text[i]))
+            cursor_x += HSTEP
+            i += 1
+        return display_list
+
     def draw(self):
         self.canvas.delete("all")
         for x, y, c in self.display_list:
-            if y > self.scroll + HEIGHT:
+            if y > self.scroll + self.height:
                 continue
             if y + VSTEP < self.scroll:
                 continue
             _ = self.canvas.create_text(x, y - self.scroll, text=c)
+        if not self.display_list:
+            return
+        content_height = self.display_list[-1][1] + VSTEP
+        if content_height <= self.height:
+            return
+        scrollbar_y1 = self.scroll / content_height * self.height
+        scrollbar_y2 = (self.scroll + self.height) / content_height * self.height
+        _ = self.canvas.create_rectangle(
+            self.width - SCROLLBAR_WIDTH,
+            scrollbar_y1,
+            self.width,
+            scrollbar_y2,
+            width=0,
+            fill="blue",
+        )
+
+    def clamp_scroll(self):
+        content_height = self.display_list[-1][1] + VSTEP if self.display_list else 0
+        max_scroll = max(0, content_height - self.height)
+        self.scroll = min(max_scroll, max(0, self.scroll))
 
     def scroll_by(self, delta: float):
-        self.scroll = max(0, self.scroll + delta)
+        self.scroll += delta
+        self.clamp_scroll()
         self.draw()
 
-
-def layout(text: str) -> list[tuple[int, int, str]]:
-    display_list: list[tuple[int, int, str]] = []
-    cursor_x, cursor_y = HSTEP, VSTEP
-    i = 0
-    while i < len(text):
-        if text.startswith("\r\n", i):
-            cursor_x = HSTEP
-            cursor_y += VSTEP * 2
-            i += 2
-            continue
-        elif text.startswith("\n", i):
-            cursor_x = HSTEP
-            cursor_y += VSTEP * 2
-            i += 1
-            continue
-        elif cursor_x >= WIDTH - HSTEP:
-            cursor_x = HSTEP
-            cursor_y += VSTEP
-        display_list.append((cursor_x, cursor_y, text[i]))
-        cursor_x += HSTEP
-        i += 1
-    return display_list
+    def resize(self, e: tkinter.Event):
+        if self.width == e.width and self.height == e.height:
+            return
+        self.width = e.width
+        self.height = e.height
+        self.display_list = self.layout()
+        self.clamp_scroll()
+        self.draw()
