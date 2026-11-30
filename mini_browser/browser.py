@@ -1,7 +1,7 @@
 import sys
 import tkinter
 from pathlib import Path
-from typing import final
+from typing import Literal, final
 
 from .url import URL
 
@@ -11,6 +11,7 @@ SCROLL_STEP = 100
 SCROLLBAR_WIDTH = 10
 EMOJI_DIR = Path(__file__).resolve().parent / "openmoji"
 
+type Direction = Literal["left", "right"]
 type Display_List = list[tuple[int, int, str]]
 
 
@@ -18,6 +19,7 @@ type Display_List = list[tuple[int, int, str]]
 class Browser:
     __slots__ = (
         "canvas",
+        "direction",
         "display_list",
         "emojis",
         "height",
@@ -34,14 +36,16 @@ class Browser:
     height: int
     text: str
     emojis: dict[str, tkinter.PhotoImage]
+    direction: Direction
 
-    def __init__(self):
+    def __init__(self, direction: Direction):
         self.window = tkinter.Tk()
 
         self.width = WIDTH
         self.height = HEIGHT
         self.text = ""
         self.emojis = {}
+        self.direction = direction
 
         self.canvas = tkinter.Canvas(self.window, width=self.width, height=self.height)
         self.display_list = []
@@ -94,26 +98,44 @@ class Browser:
         return text
 
     def layout(self) -> list[tuple[int, int, str]]:
+        line: list[str] = []
         display_list: list[tuple[int, int, str]] = []
-        cursor_x, cursor_y = HSTEP, VSTEP
+        cursor_x, cursor_y = (
+            HSTEP,
+            VSTEP,
+        )
+
+        def flush_line():
+            start_x = (
+                HSTEP if self.direction == "left" else self.width - len(line) * HSTEP
+            )
+            for i, v in enumerate(line):
+                display_list.append((start_x + i * HSTEP, cursor_y, v))
+            line.clear()
+
         i = 0
         while i < len(self.text):
             if self.text.startswith("\r\n", i):
+                flush_line()
                 cursor_x = HSTEP
                 cursor_y += VSTEP * 2
                 i += 2
                 continue
             elif self.text.startswith("\n", i):
+                flush_line()
                 cursor_x = HSTEP
                 cursor_y += VSTEP * 2
                 i += 1
                 continue
             elif cursor_x >= self.width - HSTEP:
+                flush_line()
                 cursor_x = HSTEP
                 cursor_y += VSTEP
-            display_list.append((cursor_x, cursor_y, self.text[i]))
+            line.append(self.text[i])
             cursor_x += HSTEP
             i += 1
+
+        flush_line()
         return display_list
 
     def draw(self):
@@ -134,12 +156,19 @@ class Browser:
         if content_height <= self.height:
             return
 
+        scrollbar_x1 = (
+            self.width - SCROLLBAR_WIDTH
+            if self.direction == "left"
+            else SCROLLBAR_WIDTH
+        )
         scrollbar_y1 = self.scroll / content_height * self.height
+        scrollbar_x2 = self.width if self.direction == "left" else 0
         scrollbar_y2 = (self.scroll + self.height) / content_height * self.height
+
         _ = self.canvas.create_rectangle(
-            self.width - SCROLLBAR_WIDTH,
+            scrollbar_x1,
             scrollbar_y1,
-            self.width,
+            scrollbar_x2,
             scrollbar_y2,
             width=0,
             fill="blue",
