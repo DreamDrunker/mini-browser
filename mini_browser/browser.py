@@ -1,8 +1,9 @@
 import sys
 import tkinter
 from pathlib import Path
-from typing import Literal, final
+from typing import final
 
+from .layout import Direction, Display_List, Layout, Token, lex
 from .url import URL
 
 WIDTH, HEIGHT = 800, 600
@@ -10,9 +11,6 @@ HSTEP, VSTEP = 13, 18
 SCROLL_STEP = 100
 SCROLLBAR_WIDTH = 10
 EMOJI_DIR = Path(__file__).resolve().parent / "openmoji"
-
-type Direction = Literal["left", "right"]
-type Display_List = list[tuple[int, int, str]]
 
 
 @final
@@ -24,7 +22,7 @@ class Browser:
         "emojis",
         "height",
         "scroll",
-        "text",
+        "tokens",
         "width",
         "window",
     )
@@ -34,8 +32,8 @@ class Browser:
     scroll: float
     width: int
     height: int
-    text: str
     emojis: dict[str, tkinter.PhotoImage]
+    tokens: list[Token]
     direction: Direction
 
     def __init__(self, direction: Direction):
@@ -43,9 +41,9 @@ class Browser:
 
         self.width = WIDTH
         self.height = HEIGHT
-        self.text = ""
         self.emojis = {}
         self.direction = direction
+        self.tokens = []
 
         self.canvas = tkinter.Canvas(self.window, width=self.width, height=self.height)
         self.display_list = []
@@ -66,81 +64,13 @@ class Browser:
 
     def load(self, url: URL) -> None:
         body = url.request()
-        self.text = self.lex(body, url.view_source_flag)
-        self.display_list = self.layout()
+        self.tokens = lex(body, url.view_source_flag)
+        self.display_list = Layout(self.tokens, self.width, self.direction).display_list
         self.draw()
-
-    def lex(self, body: str, viewSource: bool) -> str:
-        if viewSource:
-            return body
-        text = ""
-        in_tag = False
-        i = 0
-        while i < len(body):
-            if body[i] == "<":
-                in_tag = True
-                i += 1
-            elif body[i] == ">":
-                in_tag = False
-                i += 1
-            elif not in_tag:
-                if body.startswith("&lt;", i):
-                    text += "<"
-                    i += 4
-                elif body.startswith("&gt;", i):
-                    text += ">"
-                    i += 4
-                else:
-                    text += body[i]
-                    i += 1
-            else:
-                i += 1
-        return text
-
-    def layout(self) -> list[tuple[int, int, str]]:
-        line: list[str] = []
-        display_list: list[tuple[int, int, str]] = []
-        cursor_x, cursor_y = (
-            HSTEP,
-            VSTEP,
-        )
-
-        def flush_line():
-            start_x = (
-                HSTEP if self.direction == "left" else self.width - len(line) * HSTEP
-            )
-            for i, v in enumerate(line):
-                display_list.append((start_x + i * HSTEP, cursor_y, v))
-            line.clear()
-
-        i = 0
-        while i < len(self.text):
-            if self.text.startswith("\r\n", i):
-                flush_line()
-                cursor_x = HSTEP
-                cursor_y += VSTEP * 2
-                i += 2
-                continue
-            elif self.text.startswith("\n", i):
-                flush_line()
-                cursor_x = HSTEP
-                cursor_y += VSTEP * 2
-                i += 1
-                continue
-            elif cursor_x >= self.width - HSTEP:
-                flush_line()
-                cursor_x = HSTEP
-                cursor_y += VSTEP
-            line.append(self.text[i])
-            cursor_x += HSTEP
-            i += 1
-
-        flush_line()
-        return display_list
 
     def draw(self):
         self.canvas.delete("all")
-        for x, y, c in self.display_list:
+        for x, y, c, font in self.display_list:
             if y > self.scroll + self.height:
                 continue
             if y + VSTEP < self.scroll:
@@ -149,7 +79,9 @@ class Browser:
             if img is not None:
                 _ = self.canvas.create_image(x, y - self.scroll, image=img)
             else:
-                _ = self.canvas.create_text(x, y - self.scroll, text=c)
+                _ = self.canvas.create_text(
+                    x, y - self.scroll, text=c, font=font, anchor="nw"
+                )
         if not self.display_list:
             return
         content_height = self.display_list[-1][1] + VSTEP
@@ -189,13 +121,15 @@ class Browser:
             return
         self.width = e.width
         self.height = e.height
-        self.display_list = self.layout()
+        self.display_list = Layout(self.tokens, self.width, self.direction).display_list
         self.clamp_scroll()
         self.draw()
 
     def get_image(self, char: str) -> tkinter.PhotoImage | None:
         if char in self.emojis:
             return self.emojis[char]
+        if len(char) > 1:
+            return
         path = EMOJI_DIR / f"{ord(char):X}.png"
         if not path.is_file():
             return None
