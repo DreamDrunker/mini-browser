@@ -17,7 +17,13 @@ def lex(body: str, view_source: bool) -> list[Token]:
     for c in body:
         if c == "<":
             if buffer:
-                out.append(Text(buffer.replace("&lt;", "<").replace("&gt;", ">")))
+                out.append(
+                    Text(
+                        buffer.replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&shy;", "\N{SOFT HYPHEN}")
+                    )
+                )
                 buffer = ""
             in_tag = True
         elif c == ">":
@@ -28,5 +34,11 @@ def lex(body: str, view_source: bool) -> list[Token]:
         else:
             buffer += c
     if not in_tag and buffer:
-        out.append(Text(buffer.replace("&lt;", "<").replace("&gt;", ">")))
+        out.append(
+            Text(
+                buffer.replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&shy;", "\N{SOFT HYPHEN}")
+            )
+        )
     return out

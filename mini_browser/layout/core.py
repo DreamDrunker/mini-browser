@@ -2,9 +2,9 @@ from tkinter.font import Font
 from typing import Literal, final
 
 from mini_browser.layout.font import FontStyle, FontWeight, get_font
-from mini_browser.layout.models import Tag, Text, Token
+from mini_browser.layout.models import LineItem, Tag, Text, Token
 
-type Line = list[tuple[int, str, Font, bool]]
+type Line = list[LineItem]
 type Display_List = list[tuple[int, int, str, Font]]
 
 type Direction = Literal["left", "right"]
@@ -105,19 +105,49 @@ class Layout:
         font = get_font(
             self.size if not self.sup else self.size // 2, self.weight, self.style
         )
-        w = font.measure(word)
-        if self.cursor_x + w > self.width - HSTEP:
-            self.flush()
-        self.line.append((self.cursor_x, word, font, self.sup))
-        self.cursor_x += w + font.measure(" ")
+        parts = word.split("\N{SOFT HYPHEN}")
+        chunk = ""
+        for i, part in enumerate(parts):
+            is_last = i == len(parts) - 1
+            candidate = chunk + part
+            suffix = "" if is_last else "-"
+            # 本行可以放下
+            if self.cursor_x + font.measure(candidate + suffix) <= self.width - HSTEP:
+                chunk = candidate
+            # 本行放不下，单词可以被部分分割
+            elif chunk:
+                # 可在本行放下的存入本行
+                self.line.append(
+                    LineItem(
+                        cursor_x=self.cursor_x,
+                        word=chunk + "-",
+                        font=font,
+                        is_sup=self.sup,
+                    )
+                )
+                self.flush()
+                chunk = part
+            # 本行放不下，且单词无法被分割了，应该直接进入下一行（本行有内容）
+            elif self.line:
+                self.flush()
+                chunk = part
+            # 本行放不下，单词也无法被分割，但本行无内容，因此无论如何必须直接渲染
+            else:
+                chunk = part
+        self.line.append(
+            LineItem(cursor_x=self.cursor_x, word=chunk, font=font, is_sup=self.sup)
+        )
+        self.cursor_x += font.measure(chunk + " ")
 
     def flush(self):
         if not self.line:
             return
-        metrics = [font.metrics() for _, _, font, _ in self.line]
+        metrics = [lineitem.font.metrics() for lineitem in self.line]
         max_ascent = max(metric["ascent"] for metric in metrics)
         baseline = int(self.cursor_y + 1.25 * max_ascent)
-        line_end = self.line[-1][0] + self.line[-1][2].measure(self.line[-1][1])
+        line_end = self.line[-1].cursor_x + self.line[-1].font.measure(
+            self.line[-1].word
+        )
         remaining = self.width - line_end - HSTEP
         offset = 0 if self.direction == "left" else remaining
         if self.centered:
