@@ -16,6 +16,7 @@ HSTEP, VSTEP = 13, 18
 @final
 class Layout:
     __slots__ = (
+        "centered",
         "cursor_x",
         "cursor_y",
         "direction",
@@ -34,6 +35,7 @@ class Layout:
     size: int
     weight: FontWeight
     style: FontStyle
+    centered: bool
 
     width: int
 
@@ -48,6 +50,7 @@ class Layout:
         self.size = 16
         self.weight = "normal"
         self.style = "roman"
+        self.centered = False
 
         self.width = width
         self.direction = direction
@@ -84,6 +87,12 @@ class Layout:
                 elif tag == "/p":
                     self.flush()
                     self.cursor_y += VSTEP
+                elif tag == 'h1 class="title"':
+                    self.flush()
+                    self.centered = True
+                elif tag == "/h1":
+                    self.flush()
+                    self.centered = False
 
     def word(self, word: str):
         font = get_font(self.size, self.weight, self.style)
@@ -99,13 +108,11 @@ class Layout:
         metrics = [font.metrics() for _, _, font in self.line]
         max_ascent = max(metric["ascent"] for metric in metrics)
         baseline = int(self.cursor_y + 1.25 * max_ascent)
-        offset = (
-            0
-            if self.direction == "left"
-            else self.width
-            - HSTEP
-            - (self.line[-1][0] + self.line[-1][2].measure(self.line[-1][1]))
-        )
+        line_end = self.line[-1][0] + self.line[-1][2].measure(self.line[-1][1])
+        remaining = self.width - line_end - HSTEP
+        offset = 0 if self.direction == "left" else remaining
+        if self.centered:
+            offset = remaining // 2
         for cursor_x, word, font in self.line:
             cursor_y = baseline - font.metrics("ascent")
             self.display_list.append((cursor_x + offset, cursor_y, word, font))
