@@ -1,3 +1,4 @@
+import itertools
 from tkinter.font import Font
 from typing import Literal, final
 
@@ -16,6 +17,7 @@ HSTEP, VSTEP = 13, 18
 @final
 class Layout:
     __slots__ = (
+        "abbr",
         "centered",
         "cursor_x",
         "cursor_y",
@@ -38,6 +40,7 @@ class Layout:
     style: FontStyle
     centered: bool
     sup: bool
+    abbr: bool
 
     width: int
 
@@ -54,6 +57,7 @@ class Layout:
         self.style = "roman"
         self.centered = False
         self.sup = False
+        self.abbr = False
 
         self.width = width
         self.direction = direction
@@ -100,10 +104,18 @@ class Layout:
                     self.sup = True
                 elif tag == "/sup":
                     self.sup = False
+                elif tag == "abbr":
+                    self.abbr = True
+                elif tag == "/abbr":
+                    self.abbr = False
 
     def word(self, word: str):
-        font = get_font(
-            self.size if not self.sup else self.size // 2, self.weight, self.style
+        base_size = self.size if not self.sup else self.size // 2
+        font = get_font(size=base_size, weight=self.weight, style=self.style)
+        small_bold_font = (
+            get_font(size=int(base_size * 0.75), weight="bold", style=self.style)
+            if self.abbr
+            else font
         )
         parts = word.split("\N{SOFT HYPHEN}")
         chunk = ""
@@ -111,20 +123,30 @@ class Layout:
             is_last = i == len(parts) - 1
             candidate = chunk + part
             suffix = "" if is_last else "-"
+            candidate_width = sum(
+                seg_font.measure(seg)
+                for seg, seg_font in to_segments(
+                    candidate + suffix, font, small_bold_font, self.abbr
+                )
+            )
             # 本行可以放下
-            if self.cursor_x + font.measure(candidate + suffix) <= self.width - HSTEP:
+            if self.cursor_x + candidate_width <= self.width - HSTEP:
                 chunk = candidate
             # 本行放不下，单词可以被部分分割
             elif chunk:
                 # 可在本行放下的存入本行
-                self.line.append(
-                    LineItem(
-                        cursor_x=self.cursor_x,
-                        word=chunk + "-",
-                        font=font,
-                        is_sup=self.sup,
+                for seg, seg_font in to_segments(
+                    chunk + "-", font, small_bold_font, self.abbr
+                ):
+                    self.line.append(
+                        LineItem(
+                            cursor_x=self.cursor_x,
+                            word=seg,
+                            font=seg_font,
+                            is_sup=self.sup,
+                        )
                     )
-                )
+                    self.cursor_x += seg_font.measure(seg)
                 self.flush()
                 chunk = part
             # 本行放不下，且单词无法被分割了，应该直接进入下一行（本行有内容）
@@ -134,10 +156,14 @@ class Layout:
             # 本行放不下，单词也无法被分割，但本行无内容，因此无论如何必须直接渲染
             else:
                 chunk = part
-        self.line.append(
-            LineItem(cursor_x=self.cursor_x, word=chunk, font=font, is_sup=self.sup)
-        )
-        self.cursor_x += font.measure(chunk + " ")
+        for seg, seg_font in to_segments(chunk, font, small_bold_font, self.abbr):
+            self.line.append(
+                LineItem(
+                    cursor_x=self.cursor_x, word=seg, font=seg_font, is_sup=self.sup
+                )
+            )
+            self.cursor_x += seg_font.measure(seg)
+        self.cursor_x += font.measure(" ")
 
     def flush(self):
         if not self.line:
@@ -161,3 +187,14 @@ class Layout:
         max_descent = max(metric["descent"] for metric in metrics)
         self.cursor_y = int(baseline + 1.25 * max_descent)
         self.line.clear()
+
+
+def to_segments(text: str, normal_font: Font, small_font: Font, is_abbr: bool):
+    if not is_abbr:
+        return [(text, normal_font)]
+    return [
+        ("".join(chars).upper(), small_font)
+        if is_lower
+        else ("".join(chars), normal_font)
+        for is_lower, chars in itertools.groupby(text, str.islower)
+    ]
