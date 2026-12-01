@@ -4,7 +4,7 @@ from typing import Literal, final
 from mini_browser.layout.font import FontStyle, FontWeight, get_font
 from mini_browser.layout.models import Tag, Text, Token
 
-type Line = list[tuple[int, str, Font]]
+type Line = list[tuple[int, str, Font, bool]]
 type Display_List = list[tuple[int, int, str, Font]]
 
 type Direction = Literal["left", "right"]
@@ -24,6 +24,7 @@ class Layout:
         "line",
         "size",
         "style",
+        "sup",
         "weight",
         "width",
     )
@@ -36,6 +37,7 @@ class Layout:
     weight: FontWeight
     style: FontStyle
     centered: bool
+    sup: bool
 
     width: int
 
@@ -51,6 +53,7 @@ class Layout:
         self.weight = "normal"
         self.style = "roman"
         self.centered = False
+        self.sup = False
 
         self.width = width
         self.direction = direction
@@ -93,19 +96,25 @@ class Layout:
                 elif tag == "/h1":
                     self.flush()
                     self.centered = False
+                elif tag == "sup":
+                    self.sup = True
+                elif tag == "/sup":
+                    self.sup = False
 
     def word(self, word: str):
-        font = get_font(self.size, self.weight, self.style)
+        font = get_font(
+            self.size if not self.sup else self.size // 2, self.weight, self.style
+        )
         w = font.measure(word)
         if self.cursor_x + w > self.width - HSTEP:
             self.flush()
-        self.line.append((self.cursor_x, word, font))
+        self.line.append((self.cursor_x, word, font, self.sup))
         self.cursor_x += w + font.measure(" ")
 
     def flush(self):
         if not self.line:
             return
-        metrics = [font.metrics() for _, _, font in self.line]
+        metrics = [font.metrics() for _, _, font, _ in self.line]
         max_ascent = max(metric["ascent"] for metric in metrics)
         baseline = int(self.cursor_y + 1.25 * max_ascent)
         line_end = self.line[-1][0] + self.line[-1][2].measure(self.line[-1][1])
@@ -113,9 +122,11 @@ class Layout:
         offset = 0 if self.direction == "left" else remaining
         if self.centered:
             offset = remaining // 2
-        for cursor_x, word, font in self.line:
-            cursor_y = baseline - font.metrics("ascent")
-            self.display_list.append((cursor_x + offset, cursor_y, word, font))
+        for cursor_x, word, font, sup in self.line:
+            start_y = (
+                baseline - font.metrics("ascent") if not sup else baseline - max_ascent
+            )
+            self.display_list.append((cursor_x + offset, start_y, word, font))
         self.cursor_x = HSTEP
         max_descent = max(metric["descent"] for metric in metrics)
         self.cursor_y = int(baseline + 1.25 * max_descent)
