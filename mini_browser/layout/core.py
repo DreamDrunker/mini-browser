@@ -2,8 +2,9 @@ import itertools
 from tkinter.font import Font
 from typing import Literal, final
 
+from mini_browser.html_parser import Element, Node, Text
 from mini_browser.layout.font import FontStyle, FontWeight, get_font
-from mini_browser.layout.models import LineItem, Tag, Text, Token
+from mini_browser.layout.models import LineItem
 
 type Line = list[LineItem]
 type Display_List = list[tuple[int, int, str, Font]]
@@ -28,11 +29,13 @@ class Layout:
         "size",
         "style",
         "sup",
+        "tree",
         "weight",
         "width",
     )
     display_list: Display_List
     line: Line
+    tree: Node
     cursor_x: int
     cursor_y: int
 
@@ -46,9 +49,7 @@ class Layout:
 
     width: int
 
-    def __init__(
-        self, tokens: list[Token], width: int = WIDTH, direction: Direction = "left"
-    ):
+    def __init__(self, tree: Node, width: int = WIDTH, direction: Direction = "left"):
         self.display_list = []
         self.line = []
         self.cursor_x = HSTEP
@@ -65,61 +66,69 @@ class Layout:
         self.width = width
         self.direction = direction
 
-        for token in tokens:
-            self.token(token)
+        self.recurse(tree)
         self.flush()
 
-    def token(self, token: Token):
-        match token:
+    def recurse(self, tree: Node):
+        match tree:
             case Text(text=text):
                 if self.pre:
                     self.pre_text(text)
                 else:
-                    words = text.split()
-                    for word in words:
+                    for word in text.split():
                         self.word(word)
-            case Tag(tag=tag):
-                if tag == "b":
-                    self.weight = "bold"
-                elif tag == "/b":
-                    self.weight = "normal"
-                elif tag == "i":
-                    self.style = "italic"
-                elif tag == "/i":
-                    self.style = "roman"
-                elif tag == "small":
-                    self.size -= 2
-                elif tag == "/small":
-                    self.size += 2
-                elif tag == "big":
-                    self.size += 4
-                elif tag == "/big":
-                    self.size -= 4
-                elif tag == "br":
-                    self.flush()
-                elif tag == "/p":
-                    self.flush()
-                    self.cursor_y += VSTEP
-                elif tag == 'h1 class="title"':
-                    self.flush()
-                    self.centered = True
-                elif tag == "/h1":
-                    self.flush()
-                    self.centered = False
-                elif tag == "sup":
-                    self.sup = True
-                elif tag == "/sup":
-                    self.sup = False
-                elif tag == "abbr":
-                    self.abbr = True
-                elif tag == "/abbr":
-                    self.abbr = False
-                elif tag == "pre":
-                    self.flush()
-                    self.pre = True
-                elif tag == "/pre":
-                    self.flush()
-                    self.pre = False
+            case Element(tag=tag, children=children):
+                if tag in ("head", "script", "style"):
+                    return
+                self.open_tag(tree)
+                for child in children:
+                    self.recurse(child)
+                self.close_tag(tree)
+
+    def open_tag(self, node: Element):
+        if node.tag == "b":
+            self.weight = "bold"
+        elif node.tag == "i":
+            self.style = "italic"
+        elif node.tag == "small":
+            self.size -= 2
+        elif node.tag == "big":
+            self.size += 4
+        elif node.tag == "br":
+            self.flush()
+        elif node.tag == "h1" and node.attributes.get("class") == "title":
+            self.flush()
+            self.centered = True
+        elif node.tag == "sup":
+            self.sup = True
+        elif node.tag == "abbr":
+            self.abbr = True
+        elif node.tag == "pre":
+            self.flush()
+            self.pre = True
+
+    def close_tag(self, node: Element):
+        if node.tag == "b":
+            self.weight = "normal"
+        elif node.tag == "i":
+            self.style = "roman"
+        elif node.tag == "small":
+            self.size += 2
+        elif node.tag == "big":
+            self.size -= 4
+        elif node.tag == "p":
+            self.flush()
+            self.cursor_y += VSTEP
+        elif node.tag == "h1" and node.attributes.get("class") == "title":
+            self.flush()
+            self.centered = False
+        elif node.tag == "sup":
+            self.sup = False
+        elif node.tag == "abbr":
+            self.abbr = False
+        elif node.tag == "pre":
+            self.flush()
+            self.pre = False
 
     def word(self, word: str):
         base_size = self.size if not self.sup else self.size // 2

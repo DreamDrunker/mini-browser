@@ -3,7 +3,9 @@ import tkinter
 from pathlib import Path
 from typing import final
 
-from .layout import Direction, Display_List, Layout, Token, lex
+from mini_browser.html_parser import HtmlParser, Node
+
+from .layout import Direction, Display_List, Layout
 from .url import URL
 
 WIDTH, HEIGHT = 800, 600
@@ -21,8 +23,8 @@ class Browser:
         "display_list",
         "emojis",
         "height",
+        "nodes",
         "scroll",
-        "tokens",
         "width",
         "window",
     )
@@ -33,7 +35,7 @@ class Browser:
     width: int
     height: int
     emojis: dict[str, tkinter.PhotoImage]
-    tokens: list[Token]
+    nodes: Node | None
     direction: Direction
 
     def __init__(self, direction: Direction):
@@ -43,7 +45,7 @@ class Browser:
         self.height = HEIGHT
         self.emojis = {}
         self.direction = direction
-        self.tokens = []
+        self.nodes = None
 
         self.canvas = tkinter.Canvas(self.window, width=self.width, height=self.height)
         self.display_list = []
@@ -64,8 +66,8 @@ class Browser:
 
     def load(self, url: URL) -> None:
         body = url.request()
-        self.tokens = lex(body, url.view_source_flag)
-        self.display_list = Layout(self.tokens, self.width, self.direction).display_list
+        self.nodes = HtmlParser(body).parse(url.view_source_flag)
+        self.display_list = Layout(self.nodes, self.width, self.direction).display_list
         self.draw()
 
     def draw(self):
@@ -121,7 +123,10 @@ class Browser:
             return
         self.width = e.width
         self.height = e.height
-        self.display_list = Layout(self.tokens, self.width, self.direction).display_list
+        if self.nodes is not None:
+            self.display_list = Layout(
+                self.nodes, self.width, self.direction
+            ).display_list
         self.clamp_scroll()
         self.draw()
 

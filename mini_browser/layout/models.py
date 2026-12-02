@@ -1,19 +1,5 @@
-from dataclasses import dataclass
 from tkinter.font import Font
 from typing import NamedTuple
-
-
-@dataclass(frozen=True)
-class Text:
-    text: str
-
-
-@dataclass(frozen=True)
-class Tag:
-    tag: str
-
-
-type Token = Text | Tag
 
 
 class LineItem(NamedTuple):
