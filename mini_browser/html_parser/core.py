@@ -50,19 +50,31 @@ class HtmlParser:
             return pre
         buffer = ""
         in_tag = False
-        for c in self.body:
-            if c == "<":
+        i = 0
+        while i < len(self.body):
+            if self.body.startswith("<!--", i) and not in_tag:
+                if buffer:
+                    self.add_text(buffer)
+                    buffer = ""
+                i += 4
+                end = self.body.find("-->", i)
+                if end == -1:
+                    break
+                i = end + 3
+                continue
+            if self.body[i] == "<":
                 if buffer:
                     self.add_text(buffer)
                     buffer = ""
                 in_tag = True
-            elif c == ">":
+            elif self.body[i] == ">":
                 if buffer:
                     self.add_tag(buffer)
                     buffer = ""
                 in_tag = False
             else:
-                buffer += c
+                buffer += self.body[i]
+            i += 1
         if not in_tag and buffer:
             self.add_text(buffer)
         return self.finish()
