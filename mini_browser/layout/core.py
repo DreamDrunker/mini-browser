@@ -52,6 +52,7 @@ class Layout:
     def __init__(self, tree: Node, width: int = WIDTH, direction: Direction = "left"):
         self.display_list = []
         self.line = []
+        self.tree = tree
         self.cursor_x = HSTEP
         self.cursor_y = VSTEP
 
