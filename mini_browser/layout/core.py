@@ -24,6 +24,7 @@ class Layout:
         "direction",
         "display_list",
         "line",
+        "pre",
         "size",
         "style",
         "sup",
@@ -41,6 +42,7 @@ class Layout:
     centered: bool
     sup: bool
     abbr: bool
+    pre: bool
 
     width: int
 
@@ -58,6 +60,7 @@ class Layout:
         self.centered = False
         self.sup = False
         self.abbr = False
+        self.pre = False
 
         self.width = width
         self.direction = direction
@@ -69,9 +72,12 @@ class Layout:
     def token(self, token: Token):
         match token:
             case Text(text=text):
-                words = text.split()
-                for word in words:
-                    self.word(word)
+                if self.pre:
+                    self.pre_text(text)
+                else:
+                    words = text.split()
+                    for word in words:
+                        self.word(word)
             case Tag(tag=tag):
                 if tag == "b":
                     self.weight = "bold"
@@ -108,6 +114,12 @@ class Layout:
                     self.abbr = True
                 elif tag == "/abbr":
                     self.abbr = False
+                elif tag == "pre":
+                    self.flush()
+                    self.pre = True
+                elif tag == "/pre":
+                    self.flush()
+                    self.pre = False
 
     def word(self, word: str):
         base_size = self.size if not self.sup else self.size // 2
@@ -164,6 +176,27 @@ class Layout:
             )
             self.cursor_x += seg_font.measure(seg)
         self.cursor_x += font.measure(" ")
+
+    def pre_text(self, text: str):
+        base_size = self.size if not self.sup else self.size // 2
+        font = get_font(base_size, self.weight, self.style, "Courier New")
+        segments = text.replace("\r\n", "\n").split("\n")
+        for i, seg_text in enumerate(segments):
+            if i > 0:
+                if self.line:
+                    self.flush()
+                else:
+                    self.cursor_y += int(1.25 * font.metrics("linespace"))
+            if seg_text:
+                self.line.append(
+                    LineItem(
+                        cursor_x=self.cursor_x,
+                        word=seg_text,
+                        font=font,
+                        is_sup=self.sup,
+                    )
+                )
+            self.cursor_x += font.measure(seg_text)
 
     def flush(self):
         if not self.line:
