@@ -1,3 +1,5 @@
+from typing import final
+
 from mini_browser.html_parser.models import Element, Text
 
 VOID_TAGS = frozenset(
@@ -34,6 +36,7 @@ HEAD_TAGS = frozenset(
 )
 
 
+@final
 class HtmlParser:
     __slots__ = ("body", "unfinished")
     unfinished: list[Element]
@@ -104,6 +107,18 @@ class HtmlParser:
         else:
             tag, attributes = parse_tag(raw_str=raw_tag)
             self.ensure_implicit_tags(tag)
+            if tag == "p":
+                while any(el.tag == "p" for el in self.unfinished):
+                    el = self.unfinished.pop()
+            if tag == "li":
+                for i in range(len(self.unfinished)):
+                    el = self.unfinished[-1 - i]
+                    if el.tag == "ul" or el.tag == "ol":
+                        break
+                    elif el.tag == "li":
+                        self.unfinished = self.unfinished[: -1 - i]
+                        break
+
             parent = self.unfinished[-1] if self.unfinished else None
             element = Element(tag=tag, parent=parent, attributes=attributes)
             if tag in VOID_TAGS:
