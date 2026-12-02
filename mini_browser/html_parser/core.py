@@ -55,6 +55,17 @@ class HtmlParser:
         in_tag = False
         i = 0
         while i < len(self.body):
+            if not in_tag and self.unfinished and self.unfinished[-1].tag == "script":
+                end = self.body.casefold().find("</script>", i)
+                if end == -1:
+                    self.add_text(self.body[i:])
+                    break
+                if end > i:
+                    self.add_text(self.body[i:end])
+                self.add_tag("/script")
+                i = end + len("</script>")
+                continue
+
             if self.body.startswith("<!--", i) and not in_tag:
                 if buffer:
                     self.add_text(buffer)
@@ -104,30 +115,28 @@ class HtmlParser:
             if len(self.unfinished) > 1:
                 _ = self.unfinished.pop()
             return
-        else:
-            tag, attributes = parse_tag(raw_str=raw_tag)
-            self.ensure_implicit_tags(tag)
-            if tag == "p":
-                while any(el.tag == "p" for el in self.unfinished):
-                    el = self.unfinished.pop()
-            if tag == "li":
-                for i in range(len(self.unfinished)):
-                    el = self.unfinished[-1 - i]
-                    if el.tag == "ul" or el.tag == "ol":
-                        break
-                    elif el.tag == "li":
-                        self.unfinished = self.unfinished[: -1 - i]
-                        break
-
-            parent = self.unfinished[-1] if self.unfinished else None
-            element = Element(tag=tag, parent=parent, attributes=attributes)
-            if tag in VOID_TAGS:
-                if parent is not None:
-                    parent.children.append(element)
-                return
+        tag, attributes = parse_tag(raw_str=raw_tag)
+        self.ensure_implicit_tags(tag)
+        if tag == "p":
+            while any(el.tag == "p" for el in self.unfinished):
+                el = self.unfinished.pop()
+        if tag == "li":
+            for i in range(len(self.unfinished)):
+                el = self.unfinished[-1 - i]
+                if el.tag == "ul" or el.tag == "ol":
+                    break
+                elif el.tag == "li":
+                    self.unfinished = self.unfinished[: -1 - i]
+                    break
+        parent = self.unfinished[-1] if self.unfinished else None
+        element = Element(tag=tag, parent=parent, attributes=attributes)
+        if tag in VOID_TAGS:
             if parent is not None:
                 parent.children.append(element)
-            self.unfinished.append(element)
+            return
+        if parent is not None:
+            parent.children.append(element)
+        self.unfinished.append(element)
 
     def finish(self):
         if not self.unfinished:
