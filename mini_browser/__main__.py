@@ -1,7 +1,7 @@
 import argparse
 import tkinter
 
-from mini_browser.browser import Browser, Direction
+from mini_browser.browser import Browser
 
 from .url import URL
 
@@ -13,15 +13,9 @@ def main() -> None:
         nargs="?",
         default="file://~/Developer/mini-browser/test.html",
     )
-    _ = parser.add_argument(
-        "--direction",
-        choices=("left", "right"),
-        default="left",
-    )
     args = parser.parse_args()
 
-    direction: Direction = "right" if args.direction == "right" else "left"
-    Browser(direction=direction).load(URL(args.url))
+    Browser().load(URL(args.url))
     tkinter.mainloop()
 
 

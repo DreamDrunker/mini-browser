@@ -1,243 +1,290 @@
-import itertools
+from __future__ import annotations
+
 from tkinter.font import Font
-from typing import Literal, final
+from typing import final
 
 from mini_browser.html_parser import Element, Node, Text
 from mini_browser.layout.font import FontStyle, FontWeight, get_font
-from mini_browser.layout.models import LineItem
+from mini_browser.layout.models import DrawRect, DrawText, LineItem
 
 type Line = list[LineItem]
-type Display_List = list[tuple[int, int, str, Font]]
-
-type Direction = Literal["left", "right"]
+type Display_List = list[DrawRect | DrawText]
 
 WIDTH, HEIGHT = 800, 600
 HSTEP, VSTEP = 13, 18
+BLOCK_ELEMENTS = [
+    "html",
+    "body",
+    "article",
+    "section",
+    "nav",
+    "aside",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hgroup",
+    "header",
+    "footer",
+    "address",
+    "p",
+    "hr",
+    "pre",
+    "blockquote",
+    "ol",
+    "ul",
+    "menu",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "figure",
+    "figcaption",
+    "main",
+    "div",
+    "table",
+    "form",
+    "fieldset",
+    "legend",
+    "details",
+    "summary",
+]
+
+type Layout = BlockLayout | DocumentLayout
 
 
 @final
-class Layout:
+class BlockLayout:
     __slots__ = (
-        "abbr",
-        "centered",
+        "children",
         "cursor_x",
         "cursor_y",
-        "direction",
         "display_list",
+        "height",
         "line",
-        "pre",
+        "node",
+        "parent",
+        "previous",
         "size",
         "style",
-        "sup",
-        "tree",
         "weight",
         "width",
+        "x",
+        "y",
     )
-    display_list: Display_List
+    node: Node
+    parent: BlockLayout | DocumentLayout
+    previous: BlockLayout | None
+    children: list[BlockLayout]
+
+    display_list: list[tuple[int, int, str, Font]]
     line: Line
-    tree: Node
     cursor_x: int
     cursor_y: int
 
     size: int
     weight: FontWeight
     style: FontStyle
-    centered: bool
-    sup: bool
-    abbr: bool
-    pre: bool
 
+    x: int
+    y: int
     width: int
+    height: int
 
-    def __init__(self, tree: Node, width: int = WIDTH, direction: Direction = "left"):
+    def __init__(
+        self,
+        node: Node,
+        parent: BlockLayout | DocumentLayout,
+        previous: BlockLayout | None,
+        width: int = WIDTH,
+    ):
+        self.node = node
+        self.parent = parent
+        self.previous = previous
+        self.children = []
+
         self.display_list = []
         self.line = []
-        self.tree = tree
         self.cursor_x = HSTEP
         self.cursor_y = VSTEP
 
         self.size = 16
         self.weight = "normal"
         self.style = "roman"
-        self.centered = False
-        self.sup = False
-        self.abbr = False
-        self.pre = False
 
-        self.width = width
-        self.direction = direction
+        self.x = 0
+        self.y = 0
+        self.width = 0
+        self.height = 0
 
-        self.recurse(tree)
-        self.flush()
+    def layout(self):
+        self.x = self.parent.x
+        self.y = (
+            self.previous.y + self.previous.height if self.previous else self.parent.y
+        )
+        self.width = self.parent.width
+        mode = self.layout_mode()
+        if mode == "block":
+            self.layout_intermediate()
+        else:
+            self.cursor_x = 0
+            self.cursor_y = 0
+            self.weight = "normal"
+            self.style = "roman"
+            self.size = 12
+            self.line = []
+            self.recurse(self.node)
+            self.flush()
+        for child in self.children:
+            child.layout()
+        self.height = (
+            sum([child.height for child in self.children])
+            if mode == "block"
+            else self.cursor_y
+        )
+
+    def layout_mode(self):
+        if isinstance(self.node, Text):
+            return "inline"
+        elif any(
+            isinstance(child, Element) and child.tag in BLOCK_ELEMENTS
+            for child in self.node.children
+        ):
+            return "block"
+        elif self.node.children:
+            return "inline"
+        else:
+            return "block"
+
+    def layout_intermediate(self):
+        previous = None
+        for child in self.node.children:
+            if isinstance(child, Element) and child.tag in ("head", "script", "style"):
+                continue
+            next = BlockLayout(child, self, previous)
+            self.children.append(next)
+            previous = next
 
     def recurse(self, tree: Node):
         match tree:
             case Text(text=text):
-                if self.pre:
-                    self.pre_text(text)
-                else:
-                    for word in text.split():
-                        self.word(word)
+                for word in text.split():
+                    self.word(word)
             case Element(tag=tag, children=children):
                 if tag in ("head", "script", "style"):
                     return
-                self.open_tag(tree)
+                self.open_tag(tag)
                 for child in children:
                     self.recurse(child)
-                self.close_tag(tree)
+                self.close_tag(tag)
 
-    def open_tag(self, node: Element):
-        if node.tag == "b":
+    def open_tag(self, tag: str):
+        if tag == "b":
             self.weight = "bold"
-        elif node.tag == "i":
+        elif tag == "i":
             self.style = "italic"
-        elif node.tag == "small":
+        elif tag == "small":
             self.size -= 2
-        elif node.tag == "big":
+        elif tag == "big":
             self.size += 4
-        elif node.tag == "br":
+        elif tag == "br":
             self.flush()
-        elif node.tag == "h1" and node.attributes.get("class") == "title":
-            self.flush()
-            self.centered = True
-        elif node.tag == "sup":
-            self.sup = True
-        elif node.tag == "abbr":
-            self.abbr = True
-        elif node.tag == "pre":
-            self.flush()
-            self.pre = True
 
-    def close_tag(self, node: Element):
-        if node.tag == "b":
+    def close_tag(self, tag: str):
+        if tag == "b":
             self.weight = "normal"
-        elif node.tag == "i":
+        elif tag == "i":
             self.style = "roman"
-        elif node.tag == "small":
+        elif tag == "small":
             self.size += 2
-        elif node.tag == "big":
+        elif tag == "big":
             self.size -= 4
-        elif node.tag == "p":
+        elif tag == "p":
             self.flush()
             self.cursor_y += VSTEP
-        elif node.tag == "h1" and node.attributes.get("class") == "title":
-            self.flush()
-            self.centered = False
-        elif node.tag == "sup":
-            self.sup = False
-        elif node.tag == "abbr":
-            self.abbr = False
-        elif node.tag == "pre":
-            self.flush()
-            self.pre = False
 
     def word(self, word: str):
-        base_size = self.size if not self.sup else self.size // 2
-        font = get_font(size=base_size, weight=self.weight, style=self.style)
-        small_bold_font = (
-            get_font(size=int(base_size * 0.75), weight="bold", style=self.style)
-            if self.abbr
-            else font
-        )
-        parts = word.split("\N{SOFT HYPHEN}")
-        chunk = ""
-        for i, part in enumerate(parts):
-            is_last = i == len(parts) - 1
-            candidate = chunk + part
-            suffix = "" if is_last else "-"
-            candidate_width = sum(
-                seg_font.measure(seg)
-                for seg, seg_font in to_segments(
-                    candidate + suffix, font, small_bold_font, self.abbr
-                )
-            )
-            # 本行可以放下
-            if self.cursor_x + candidate_width <= self.width - HSTEP:
-                chunk = candidate
-            # 本行放不下，单词可以被部分分割
-            elif chunk:
-                # 可在本行放下的存入本行
-                for seg, seg_font in to_segments(
-                    chunk + "-", font, small_bold_font, self.abbr
-                ):
-                    self.line.append(
-                        LineItem(
-                            cursor_x=self.cursor_x,
-                            word=seg,
-                            font=seg_font,
-                            is_sup=self.sup,
-                        )
-                    )
-                    self.cursor_x += seg_font.measure(seg)
-                self.flush()
-                chunk = part
-            # 本行放不下，且单词无法被分割了，应该直接进入下一行（本行有内容）
-            elif self.line:
-                self.flush()
-                chunk = part
-            # 本行放不下，单词也无法被分割，但本行无内容，因此无论如何必须直接渲染
-            else:
-                chunk = part
-        for seg, seg_font in to_segments(chunk, font, small_bold_font, self.abbr):
-            self.line.append(
-                LineItem(
-                    cursor_x=self.cursor_x, word=seg, font=seg_font, is_sup=self.sup
-                )
-            )
-            self.cursor_x += seg_font.measure(seg)
-        self.cursor_x += font.measure(" ")
-
-    def pre_text(self, text: str):
-        base_size = self.size if not self.sup else self.size // 2
-        font = get_font(base_size, self.weight, self.style, "Courier New")
-        segments = text.replace("\r\n", "\n").split("\n")
-        for i, seg_text in enumerate(segments):
-            if i > 0:
-                if self.line:
-                    self.flush()
-                else:
-                    self.cursor_y += int(1.25 * font.metrics("linespace"))
-            if seg_text:
-                self.line.append(
-                    LineItem(
-                        cursor_x=self.cursor_x,
-                        word=seg_text,
-                        font=font,
-                        is_sup=self.sup,
-                    )
-                )
-            self.cursor_x += font.measure(seg_text)
+        font = get_font(size=self.size, weight=self.weight, style=self.style)
+        w = font.measure(word)
+        if self.cursor_x + w > self.width:
+            self.flush()
+        self.line.append(LineItem(cursor_x=self.cursor_x, word=word, font=font))
+        self.cursor_x += w + font.measure(" ")
 
     def flush(self):
         if not self.line:
             return
-        metrics = [lineitem.font.metrics() for lineitem in self.line]
+        metrics = [item.font.metrics() for item in self.line]
         max_ascent = max(metric["ascent"] for metric in metrics)
         baseline = int(self.cursor_y + 1.25 * max_ascent)
-        line_end = self.line[-1].cursor_x + self.line[-1].font.measure(
-            self.line[-1].word
-        )
-        remaining = self.width - line_end - HSTEP
-        offset = 0 if self.direction == "left" else remaining
-        if self.centered:
-            offset = remaining // 2
-        for cursor_x, word, font, sup in self.line:
-            start_y = (
-                baseline - font.metrics("ascent") if not sup else baseline - max_ascent
-            )
-            self.display_list.append((cursor_x + offset, start_y, word, font))
-        self.cursor_x = HSTEP
+        for rel_x, word, font in self.line:
+            x = self.x + rel_x
+            y = self.y + baseline - font.metrics("ascent")
+            self.display_list.append((x, y, word, font))
+        self.cursor_x = 0
         max_descent = max(metric["descent"] for metric in metrics)
         self.cursor_y = int(baseline + 1.25 * max_descent)
         self.line.clear()
 
+    def paint(self):
+        cmds: list[DrawText | DrawRect] = []
+        if isinstance(self.node, Element) and self.node.tag == "pre":
+            x2, y2 = self.x + self.width, self.y + self.height
+            rect = DrawRect(self.x, self.y, x2, y2, "gray")
+            cmds.append(rect)
+        if self.layout_mode() == "inline":
+            for x, y, word, font in self.display_list:
+                cmds.append(DrawText(x, y, word, font))
+        return cmds
 
-def to_segments(text: str, normal_font: Font, small_font: Font, is_abbr: bool):
-    if not is_abbr:
-        return [(text, normal_font)]
-    return [
-        ("".join(chars).upper(), small_font)
-        if is_lower
-        else ("".join(chars), normal_font)
-        for is_lower, chars in itertools.groupby(text, str.islower)
-    ]
+
+@final
+class DocumentLayout:
+    __slots__ = (
+        "children",
+        "height",
+        "node",
+        "parent",
+        "width",
+        "x",
+        "y",
+    )
+    node: Node
+    parent: None
+    children: list[BlockLayout]
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+    def __init__(self, node: Node, width: int = WIDTH):
+        self.node = node
+        self.parent = None
+        self.children = []
+        self.width = width
+
+        self.x = 0
+        self.y = 0
+        self.width = width - 2 * HSTEP
+        self.height = 0
+
+    def layout(self):
+        child = BlockLayout(self.node, self, None, self.width)
+        self.children.append(child)
+        self.x = HSTEP
+        self.y = VSTEP
+        child.layout()
+        self.height = child.height
+
+    def paint(self) -> Display_List:
+        return []
+
+
+def paint_tree(layout_object: Layout, display_list: Display_List):
+    display_list.extend(layout_object.paint())
+
+    for child in layout_object.children:
+        paint_tree(child, display_list)
