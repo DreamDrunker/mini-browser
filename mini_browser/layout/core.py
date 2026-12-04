@@ -67,9 +67,6 @@ class BlockLayout:
         "node",
         "parent",
         "previous",
-        "size",
-        "style",
-        "weight",
         "width",
         "x",
         "y",
@@ -79,14 +76,10 @@ class BlockLayout:
     previous: BlockLayout | None
     children: list[BlockLayout]
 
-    display_list: list[tuple[int, int, str, Font]]
+    display_list: list[tuple[int, int, str, Font, str]]
     line: Line
     cursor_x: int
     cursor_y: int
-
-    size: int
-    weight: FontWeight
-    style: FontStyle
 
     x: int
     y: int
@@ -110,10 +103,6 @@ class BlockLayout:
         self.cursor_x = HSTEP
         self.cursor_y = VSTEP
 
-        self.size = 16
-        self.weight = "normal"
-        self.style = "roman"
-
         self.x = 0
         self.y = 0
         self.width = 0
@@ -131,9 +120,6 @@ class BlockLayout:
         else:
             self.cursor_x = 0
             self.cursor_y = 0
-            self.weight = "normal"
-            self.style = "roman"
-            self.size = 12
             self.line = []
             self.recurse(self.node)
             self.flush()
@@ -167,50 +153,30 @@ class BlockLayout:
             self.children.append(next)
             previous = next
 
-    def recurse(self, tree: Node):
-        match tree:
-            case Text(text=text):
-                for word in text.split():
-                    self.word(word)
-            case Element(tag=tag, children=children):
-                if tag in ("head", "script", "style"):
-                    return
-                self.open_tag(tag)
-                for child in children:
-                    self.recurse(child)
-                self.close_tag(tag)
-
-    def open_tag(self, tag: str):
-        if tag == "b":
-            self.weight = "bold"
-        elif tag == "i":
-            self.style = "italic"
-        elif tag == "small":
-            self.size -= 2
-        elif tag == "big":
-            self.size += 4
-        elif tag == "br":
+    def recurse(self, node: Node):
+        if isinstance(node, Text):
+            for word in node.text.split():
+                self.word(node, word)
+            return
+        if node.tag in ("head", "script", "style"):
+            return
+        if node.tag == "br":
             self.flush()
+        for child in node.children:
+            self.recurse(child)
 
-    def close_tag(self, tag: str):
-        if tag == "b":
-            self.weight = "normal"
-        elif tag == "i":
-            self.style = "roman"
-        elif tag == "small":
-            self.size += 2
-        elif tag == "big":
-            self.size -= 4
-        elif tag == "p":
-            self.flush()
-            self.cursor_y += VSTEP
-
-    def word(self, word: str):
-        font = get_font(size=self.size, weight=self.weight, style=self.style)
+    def word(self, node: Node, word: str):
+        weight: FontWeight = "bold" if node.style["font-weight"] == "bold" else "normal"
+        style: FontStyle = "italic" if node.style["font-style"] == "italic" else "roman"
+        size: int = int(float(node.style["font-size"][:-2]) * 0.75)
+        font = get_font(size=size, weight=weight, style=style)
         w = font.measure(word)
         if self.cursor_x + w > self.width:
             self.flush()
-        self.line.append(LineItem(cursor_x=self.cursor_x, word=word, font=font))
+        color = node.style["color"]
+        self.line.append(
+            LineItem(cursor_x=self.cursor_x, word=word, font=font, color=color)
+        )
         self.cursor_x += w + font.measure(" ")
 
     def flush(self):
@@ -219,10 +185,10 @@ class BlockLayout:
         metrics = [item.font.metrics() for item in self.line]
         max_ascent = max(metric["ascent"] for metric in metrics)
         baseline = int(self.cursor_y + 1.25 * max_ascent)
-        for rel_x, word, font in self.line:
+        for rel_x, word, font, color in self.line:
             x = self.x + rel_x
             y = self.y + baseline - font.metrics("ascent")
-            self.display_list.append((x, y, word, font))
+            self.display_list.append((x, y, word, font, color))
         self.cursor_x = 0
         max_descent = max(metric["descent"] for metric in metrics)
         self.cursor_y = int(baseline + 1.25 * max_descent)
@@ -230,13 +196,14 @@ class BlockLayout:
 
     def paint(self):
         cmds: list[DrawText | DrawRect] = []
-        if isinstance(self.node, Element) and self.node.tag == "pre":
+        bgcolor = self.node.style.get("background-color", "transparent")
+        if bgcolor != "transparent":
             x2, y2 = self.x + self.width, self.y + self.height
-            rect = DrawRect(self.x, self.y, x2, y2, "gray")
+            rect = DrawRect(self.x, self.y, x2, y2, bgcolor)
             cmds.append(rect)
         if self.layout_mode() == "inline":
-            for x, y, word, font in self.display_list:
-                cmds.append(DrawText(x, y, word, font))
+            for x, y, word, font, color in self.display_list:
+                cmds.append(DrawText(x, y, word, font, color))
         return cmds
 
 

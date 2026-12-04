@@ -5,7 +5,8 @@ import tkinter
 from pathlib import Path
 from typing import final
 
-from mini_browser.html_parser import HtmlParser, Node
+from mini_browser.css_parser import CSSParser, CSSRule, cascade_priority, style
+from mini_browser.html_parser import Element, HtmlParser, Node
 from mini_browser.layout.core import paint_tree
 
 from .layout import Display_List, DocumentLayout
@@ -16,6 +17,12 @@ HSTEP, VSTEP = 13, 18
 SCROLL_STEP = 100
 SCROLLBAR_WIDTH = 10
 EMOJI_DIR = Path(__file__).resolve().parent / "openmoji"
+
+DEFAULT_STYLE_SHEET: list[CSSRule] = CSSParser(
+    (Path(__file__).resolve().parent / "css_parser" / "browser.css").read_text(
+        encoding="utf-8"
+    )
+).parse()
 
 
 @final
@@ -70,6 +77,23 @@ class Browser:
     def load(self, url: URL) -> None:
         body = url.request()
         self.nodes = HtmlParser(body).parse(url.view_source_flag)
+        rules = DEFAULT_STYLE_SHEET.copy()
+        links = [
+            node.attributes["href"]
+            for node in tree_to_list(self.nodes, [])
+            if isinstance(node, Element)
+            and node.tag == "link"
+            and node.attributes.get("rel") == "stylesheet"
+            and "href" in node.attributes
+        ]
+        for link in links:
+            style_url = url.resolve(link)
+            try:
+                style_body = style_url.request()
+            except Exception:
+                continue
+            rules.extend(CSSParser(style_body).parse())
+        style(self.nodes, sorted(rules, key=cascade_priority))
         self.document = DocumentLayout(self.nodes, self.width)
         self.document.layout()
         self.display_list = []
@@ -119,3 +143,10 @@ class Browser:
         img = tkinter.PhotoImage(file=str(path))
         self.emojis[char] = img
         return img
+
+
+def tree_to_list(tree: Node, nodes: list[Node]) -> list[Node]:
+    nodes.append(tree)
+    for child in tree.children:
+        tree_to_list(child, nodes)
+    return nodes

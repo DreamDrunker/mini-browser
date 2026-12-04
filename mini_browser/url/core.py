@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 from typing import final
 
@@ -66,3 +68,23 @@ class URL:
         if 300 <= response.status < 400:
             return self.redirect(response, max_redirects)
         return content
+
+    def resolve(self, url: str) -> URL:
+        if "://" in url:
+            return URL(url)
+        if isinstance(self.target, FileTarget):
+            base_dir = os.path.dirname(os.path.expanduser(self.target.path))
+            return URL(f"file://{os.path.normpath(os.path.join(base_dir, url))}")
+        if not isinstance(self.target, HttpTarget):
+            return URL(url)
+        server = self.target.server
+        if not url.startswith("/"):
+            directory, _ = self.target.path.rsplit("/", 1)
+            while url.startswith("../"):
+                _, url = url.split("/", 1)
+                if "/" in directory:
+                    directory, _ = directory.rsplit("/", 1)
+            url = f"{directory}/{url}"
+        if url.startswith("//"):
+            return URL(f"{server.scheme}:{url}")
+        return URL(f"{server.scheme}://{server.host}:{server.port}{url}")

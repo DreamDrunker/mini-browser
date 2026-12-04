@@ -1,3 +1,4 @@
+import re
 from typing import final
 
 from mini_browser.html_parser.models import Element, Text
@@ -164,7 +165,7 @@ class HtmlParser:
 
 
 def parse_tag(raw_str: str) -> tuple[str, dict[str, str]]:
-    parts = raw_str.split()
+    parts: list[str] = re.findall(r"""(?:[^\s"']|"[^"]*"|'[^']*')+""", raw_str)
     tag = parts.pop(0).casefold()
     attributes: dict[str, str] = {}
     for part in parts:

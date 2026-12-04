@@ -10,6 +10,7 @@ class Text:
     text: str
     parent: Element | None
     children: list[Node] = field(default_factory=list)
+    style: dict[str, str] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return repr(self.text)
@@ -21,6 +22,7 @@ class Element:
     attributes: dict[str, str]
     parent: Element | None
     children: list[Node] = field(default_factory=list)
+    style: dict[str, str] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"<{self.tag}>"

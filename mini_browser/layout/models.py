@@ -7,29 +7,37 @@ class LineItem(NamedTuple):
     cursor_x: int
     word: str
     font: Font
+    color: str
 
 
 @final
 class DrawText:
-    __slots__ = ("bottom", "font", "left", "text", "top")
+    __slots__ = ("bottom", "color", "font", "left", "text", "top")
 
     top: int
     left: int
     bottom: int
     text: str
     font: Font
+    color: str
 
-    def __init__(self, x1: int, y1: int, text: str, font: Font):
+    def __init__(self, x1: int, y1: int, text: str, font: Font, color: str):
         self.top = y1
         self.left = x1
         self.bottom = y1 + font.metrics("linespace")
 
         self.text = text
         self.font = font
+        self.color = color
 
     def execute(self, scroll: int, canvas: tkinter.Canvas):
         _ = canvas.create_text(
-            self.left, self.top - scroll, text=self.text, font=self.font, anchor="nw"
+            self.left,
+            self.top - scroll,
+            text=self.text,
+            font=self.font,
+            fill=self.color,
+            anchor="nw",
         )
 
 
